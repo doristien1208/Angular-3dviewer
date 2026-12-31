@@ -1,8 +1,25 @@
 import { Matrix4, type Material, type Mesh, type MeshPhysicalMaterial, type Object3D, type Texture } from 'three';
-import type { MaterialRecord, PartAssignment, PartKeyResolver } from '@mki-ng/m3d/data';
+import {
+  SurfaceSizeCache,
+  estimateSurfaceSize,
+  matchSavedAssignments,
+  mergeSavedAssignment,
+  verifySavedAssignment,
+  type MaterialRecord,
+  type MaterialStorage,
+  type PartAssignment,
+  type PartKeyResolver,
+  type ResolvedSurfaceSize,
+} from '@mki-ng/m3d/data';
 import type { MaterialEngineHooks, MaterialViewLink } from '../viewer/collaborators';
 import { assignPartKeys, collectParts, getPartKey, prepareInitialMaterial } from '../viewer/model-prepare';
+import { deriveBatchAssignment } from './batch-derive';
+import { EditGate } from './edit-gate';
+import type { GrayscaleTextureOptions } from './grayscale-texture';
+import type { ConfirmAnswer, ConfirmRequest, UserInteraction, UserMessage } from './interaction';
+import { LiveMaterial } from './live-material';
 import { buildMaterial, listTextureTasks, usedLayers, type BaseTextureSlot, type TextureTask } from './material-build';
+import type { PartInfo, PartInfoSource } from './part-info';
 import {
   DEFAULT_MATERIAL_ENGINE_CONFIG,
   consoleDiagnostics,
@@ -42,6 +59,35 @@ export interface TextureFailure {
   /** Which texture it was. */
   source: string;
   reason: string;
+  /** True for a texture of the material being previewed. */
+  preview?: boolean;
+}
+
+/** The preview on screen, if any, and how many of its textures are still on their way. */
+export interface PreviewState {
+  partKey: string | null;
+  pending: number;
+}
+
+export interface BatchApplyOptions {
+  /**
+   * Where the derived records are saved. Without one the batch stays in memory: the records are
+   * applied and kept in the snapshot table, and every applied part counts as saved.
+   */
+  storage?: MaterialStorage | null;
+}
+
+/** What became of a material applied to several parts (MA-355). */
+export interface BatchApplyResult {
+  /** Parts that show the material now. */
+  applied: string[];
+  saved: string[];
+  /** Parts that show the material but were not saved. */
+  failed: string[];
+  /** Parts that are not in the model. */
+  skipped: string[];
+  /** Why saving failed, in words. */
+  errors: string[];
 }
 
 /** What became of a batch of records. */
@@ -82,6 +128,10 @@ export interface MaterialEngineOptions {
   now?: () => number;
   /** Makes the canvas grayscale conversion draws on. */
   createCanvas?: (width: number, height: number) => HTMLCanvasElement;
+  /** Names, groups and real sizes of parts, from whoever knows the product. */
+  partInfo?: PartInfoSource | null;
+  /** Shows messages and asks questions. Without one, messages go to the log and questions are answered "cancel". */
+  interaction?: UserInteraction | null;
 }
 
 interface PartEntry {
@@ -91,7 +141,20 @@ interface PartEntry {
   initial: Material | Material[];
   /** The material made from the part's record, or `null` while the part shows its initial one. */
   current: MeshPhysicalMaterial | null;
+  /** The material of an edit in progress. While there is one, it is what the part shows. */
+  preview: MeshPhysicalMaterial | null;
 }
+
+interface PreviewSession {
+  partKey: string;
+  entry: PartEntry;
+  live: LiveMaterial;
+  /** What the part had from its record when the preview began. */
+  base: MeshPhysicalMaterial | null;
+}
+
+const NO_PREVIEW: PreviewState = Object.freeze({ partKey: null, pending: 0 });
+const NO_BATCH: BatchApplyResult = Object.freeze({ applied: [], saved: [], failed: [], skipped: [], errors: [] }) as BatchApplyResult;
 
 interface TextureJob {
   partKey: string;
@@ -145,10 +208,25 @@ export class MaterialEngine implements MaterialEngineHooks {
   readonly snapshots: ReadableValue<readonly PartAssignment[]>;
   /** Textures that could not be loaded for the materials now shown (MA-427). */
   readonly failedTextures: ReadableValue<readonly TextureFailure[]>;
+  /** The preview on screen and its textures still on their way. */
+  readonly previewState: ReadableValue<PreviewState>;
+  /** True while a material is being applied to several parts (MA-350). */
+  readonly batchRunning: ReadableValue<boolean>;
+  /** Guards the edit in progress and holds the lock that keeps its part from changing. */
+  readonly editGate: EditGate;
 
   private readonly loadingStore = new ValueStore<MaterialLoadingState>(IDLE, sameLoading);
   private readonly snapshotStore = new ValueStore<readonly PartAssignment[]>([]);
   private readonly failureStore = new ValueStore<readonly TextureFailure[]>([]);
+  private readonly previewStore = new ValueStore<PreviewState>(
+    NO_PREVIEW,
+    (a, b) => a.partKey === b.partKey && a.pending === b.pending,
+  );
+  private readonly batchStore = new ValueStore<boolean>(false);
+  private readonly surfaceSizes = new SurfaceSizeCache();
+  private interaction: UserInteraction | null;
+  private partInfoSource: PartInfoSource | null;
+  private previewSession: PreviewSession | null = null;
   private readonly appearanceListeners = new Set<() => void>();
   private readonly log: DiagnosticSink;
   private readonly requestFrame: (callback: () => void) => void;
@@ -190,6 +268,84 @@ export class MaterialEngine implements MaterialEngineHooks {
     this.loadingState = this.loadingStore;
     this.snapshots = this.snapshotStore;
     this.failedTextures = this.failureStore;
+    this.previewState = this.previewStore;
+    this.batchRunning = this.batchStore;
+    this.interaction = options.interaction ?? null;
+    this.partInfoSource = options.partInfo ?? null;
+    this.editGate = new EditGate({
+      notify: (message) => this.notifyUser(message),
+      ask: (request) => this.askUser(request),
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The user
+
+  /** Who shows messages and asks questions from now on; `null` for nobody. */
+  setInteraction(interaction: UserInteraction | null): void {
+    this.interaction = interaction;
+  }
+
+  /** Shows a message to the user, or logs it when nobody can show it. */
+  notifyUser(message: UserMessage): void {
+    if (this.interaction) {
+      this.interaction.notify(message);
+      return;
+    }
+    this.report({
+      level: message.tone === 'error' ? 'error' : 'warn',
+      code: message.code ?? 'user-message',
+      message: message.text,
+    });
+  }
+
+  /** Puts a question to the user. Without anyone to ask, the answer is the one that changes nothing. */
+  async askUser(request: ConfirmRequest): Promise<ConfirmAnswer> {
+    return this.interaction ? this.interaction.ask(request) : 'cancel';
+  }
+
+  /** Whether an editor holds the lock that keeps the part being edited from changing (MA-297). */
+  isEditLocked(): boolean {
+    return this.editGate.isLocked();
+  }
+
+  /** Whether the edit in progress may be left; asks the user when there are unsaved changes. */
+  confirmLeave(): Promise<boolean> {
+    return this.editGate.confirmLeave();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // What is known about parts
+
+  setPartInfoSource(source: PartInfoSource | null): void {
+    this.partInfoSource = source;
+    this.surfaceSizes.clear();
+  }
+
+  /** Name, label, group and sizes of a part; `null` for a part nobody knows. */
+  partInfo(partKey: string): PartInfo | null {
+    const mesh = this.parts.get(partKey)?.mesh;
+    const given = this.partInfoSource?.(partKey) ?? null;
+    if (!mesh && !given) return null;
+    return { name: mesh?.name || partKey, ...given };
+  }
+
+  /**
+   * Real size of one UV tile on a part, in centimeters: what the host says, else an estimate
+   * from the mesh, else `null`.
+   */
+  surfaceSizeOf(partKey: string): ResolvedSurfaceSize | null {
+    const entry = this.parts.get(partKey);
+    const provided = this.partInfoSource?.(partKey)?.surfaceSize;
+    return this.surfaceSizes.get(partKey, provided, () => (entry ? this.estimateSurface(entry.mesh) : null));
+  }
+
+  /** The other parts of the model with the same group as `partKey`; parts without a group form one (MA-335). */
+  sameGroupParts(partKey: string): string[] {
+    if (!this.parts.has(partKey)) return [];
+    const group = (key: string): string | null => this.partInfoSource?.(key)?.groupKey ?? null;
+    const own = group(partKey);
+    return [...this.parts.keys()].filter((key) => key !== partKey && group(key) === own);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -243,7 +399,7 @@ export class MaterialEngine implements MaterialEngineHooks {
       prepareInitialMaterial(mesh, true);
       if (missing) mesh.castShadow = true;
       const key = getPartKey(mesh) as string;
-      parts.set(key, { key, mesh, initial: mesh.material, current: null });
+      parts.set(key, { key, mesh, initial: mesh.material, current: null, preview: null });
     }
     this.parts = parts;
     if (this.table.size > 0) void this.runRound([...this.table.values()]);
@@ -255,6 +411,8 @@ export class MaterialEngine implements MaterialEngineHooks {
    * dropped. Snapshots stay (MA-401).
    */
   sceneWillUnload(): void {
+    this.dropPreview();
+    this.surfaceSizes.clear();
     const geometries = new Set<Mesh['geometry']>();
     for (const entry of this.parts.values()) {
       if (entry.mesh.geometry) geometries.add(entry.mesh.geometry);
@@ -420,6 +578,254 @@ export class MaterialEngine implements MaterialEngineHooks {
     this.publishSnapshots();
     this.revert(partKey);
     return true;
+  }
+
+  private grayscaleOptions(partKey: string): GrayscaleTextureOptions {
+    return {
+        lumaWeights: this.config.lumaWeights,
+        whitePointPercentile: this.config.whitePointPercentile,
+        log: (diagnostic) => this.report({ ...diagnostic, partKey }),
+        createCanvas: this.options.createCanvas,
+      };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Preview
+
+  /** The part whose material is being previewed, or `null`. */
+  get previewPartKey(): string | null {
+    return this.previewSession?.partKey ?? null;
+  }
+
+  /** Resolves once every texture of the preview arrived or failed. */
+  whenPreviewSettled(): Promise<void> {
+    return this.previewSession ? this.previewSession.live.whenSettled() : Promise.resolve();
+  }
+
+  /**
+   * Shows `record` on a part without storing it. The material is made by the same rules as one
+   * from a stored record (MA-428); what the part showed before is kept and comes back when the
+   * preview is discarded (MA-246). One preview at a time (MA-243).
+   */
+  beginPreview(partKey: string, record: MaterialRecord): boolean {
+    const entry = this.parts.get(partKey);
+    if (!entry || usedLayers(record, this.config.maxLayers).used.length === 0) return false;
+    this.discardPreview();
+    const session: PreviewSession = {
+      partKey,
+      entry,
+      base: entry.current,
+      live: new LiveMaterial({
+        cache: this.cache,
+        context: () => ({ unitCm: this.unitCm, partScale: this.partScale(entry.mesh), settings: this.config }),
+        grayscale: this.grayscaleOptions(partKey),
+        onTextureMounted: () => this.previewTextureArrived(session),
+        onTextureFailed: (task, error) => this.previewTextureFailed(session, task, error),
+        onPendingChange: () => this.publishPreview(),
+      }),
+    };
+    this.previewSession = session;
+    session.live.sync(record);
+    entry.preview = session.live.material;
+    entry.mesh.material = entry.preview;
+    this.syncTangents(entry);
+    this.view?.surface?.materialMounted(entry.mesh);
+    this.publishPreview();
+    this.emitAppearance();
+    return true;
+  }
+
+  /**
+   * Makes the preview show `record`, in place: numbers are rewritten and only the texture slots
+   * that differ are touched (MA-429). The view is told what kind of redraw is needed (MA-430).
+   */
+  updatePreview(record: MaterialRecord): boolean {
+    const session = this.previewSession;
+    if (!session || usedLayers(record, this.config.maxLayers).used.length === 0) return false;
+    const result = session.live.sync(record);
+    this.syncTangents(session.entry);
+    this.view?.surface?.materialRewritten(session.live.material);
+    if (result.shadowsChanged) this.emitAppearance();
+    else this.view?.previewChanged();
+    return true;
+  }
+
+  /**
+   * Makes the preview the part's material. What the part had from its record before is freed
+   * (MA-248). The snapshot is not written here.
+   */
+  commitPreview(partKey: string): boolean {
+    const session = this.previewSession;
+    if (!session || session.partKey !== partKey) return false;
+    this.previewSession = null;
+    const { entry } = session;
+    // Textures still on their way are mounted for as long as the material stays on the part.
+    const material = session.live.handOver(() => entry.current === material && this.parts.get(partKey) === entry);
+    const previous = entry.current;
+    entry.preview = null;
+    entry.current = material;
+    if (previous) this.releaseMaterial(previous);
+    this.setFailures(this.failureStore.value.map((failure) => (failure.preview ? { ...failure, preview: undefined } : failure)), true);
+    this.publishPreview();
+    this.emitAppearance();
+    return true;
+  }
+
+  /** Takes the preview off: the part shows what it had before, or what replaced that meanwhile (MA-249). */
+  discardPreview(): void {
+    const session = this.previewSession;
+    if (!session) return;
+    const { entry } = session;
+    const replaced = entry.current !== session.base;
+    this.dropPreview();
+    this.syncTangents(entry);
+    // A material that was there all along keeps the adjustments it already has (MA-250).
+    if (replaced) this.view?.surface?.materialMounted(entry.mesh);
+    this.emitAppearance();
+  }
+
+  /** Ends the preview without telling the view. */
+  private dropPreview(): void {
+    const session = this.previewSession;
+    if (!session) return;
+    this.previewSession = null;
+    const { entry, live } = session;
+    entry.preview = null;
+    entry.mesh.material = entry.current ?? entry.initial;
+    this.view?.surface?.materialReleased(live.material);
+    live.dispose();
+    this.setFailures(this.failureStore.value.filter((failure) => !failure.preview));
+    this.publishPreview();
+  }
+
+  private previewTextureArrived(session: PreviewSession): void {
+    const material = session.live.material;
+    // After a commit the material is the part's own; after a discard nobody shows it.
+    if (session.entry.preview !== material && session.entry.current !== material) return;
+    this.view?.surface?.texturesChanged(material);
+    this.emitAppearance();
+  }
+
+  private previewTextureFailed(session: PreviewSession, task: TextureTask, error: unknown): void {
+    const source = describeTextureRef(task.ref);
+    this.report({ level: 'error', code: 'texture-failed', message: 'A texture could not be loaded', partKey: session.partKey, source, error });
+    this.setFailures([
+      ...this.failureStore.value,
+      { partKey: session.partKey, layerIndex: task.layerIndex, slot: task.slot, source, reason: reasonOf(error), preview: this.previewSession === session || undefined },
+    ]);
+  }
+
+  private publishPreview(): void {
+    const session = this.previewSession;
+    this.previewStore.set(session ? { partKey: session.partKey, pending: session.live.pending } : NO_PREVIEW);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Several parts at once
+
+  /**
+   * Applies the material of one part to others. Every target gets a record of its own, with
+   * repeat counts for its own size (MA-340). The scene changes first, saving comes after, and a
+   * part whose save fails keeps the material on screen (MA-349, MA-356).
+   */
+  async batchApply(
+    source: PartAssignment,
+    targetKeys: Iterable<string>,
+    options: BatchApplyOptions = {},
+  ): Promise<BatchApplyResult> {
+    if (this.config.readOnly) return { ...NO_BATCH };
+    const targets = [...new Set(targetKeys)].filter((key) => key !== source.partKey);
+    if (targets.length === 0) return { ...NO_BATCH };
+
+    const result: BatchApplyResult = { applied: [], saved: [], failed: [], skipped: [], errors: [] };
+    this.batchStore.set(true);
+    try {
+      const updatedAt = new Date(this.now()).toISOString();
+      const sourceSurfaceSize = this.surfaceSizeOf(source.partKey);
+      const derived: PartAssignment[] = [];
+      for (const key of targets) {
+        if (!this.parts.has(key)) {
+          result.skipped.push(key);
+          continue;
+        }
+        derived.push(
+          deriveBatchAssignment(
+            source,
+            { partKey: key, surfaceSize: this.surfaceSizeOf(key), recordId: this.table.get(key)?.recordId ?? null },
+            { sourceSurfaceSize, updatedAt },
+          ),
+        );
+      }
+      const outcome = await this.applyRecords(derived);
+      result.applied = outcome.applied;
+      result.skipped.push(...outcome.skipped, ...outcome.failed);
+      const applied = derived.filter((item) => outcome.applied.includes(item.partKey));
+      if (applied.length === 0) return result;
+
+      const storage = options.storage ?? null;
+      if (!storage) {
+        result.saved = [...result.applied];
+        return result;
+      }
+      try {
+        const pairs = matchSavedAssignments(applied, await storage.save(applied));
+        const changed: PartAssignment[] = [];
+        for (const pair of pairs) {
+          const key = pair.sent.partKey;
+          if (!pair.returned || !verifySavedAssignment(pair.sent, pair.returned).ok) {
+            result.failed.push(key);
+            continue;
+          }
+          const merged = mergeSavedAssignment(pair.sent, pair.returned);
+          result.saved.push(key);
+          if (this.table.get(key) !== pair.sent) continue;
+          // Storage may hand back other placement numbers; then the scene follows storage (MA-358).
+          if (JSON.stringify(merged.record.layers.map((layer) => layer.uv)) !== JSON.stringify(pair.sent.record.layers.map((layer) => layer.uv))) {
+            changed.push(merged);
+          } else {
+            this.table.set(key, merged);
+          }
+        }
+        if (result.failed.length > 0) result.errors.push('Storage did not keep the material as it was sent.');
+        this.publishSnapshots();
+        if (changed.length > 0) await this.applyRecords(changed);
+      } catch (error) {
+        result.failed = applied.map((item) => item.partKey).filter((key) => !result.saved.includes(key));
+        result.errors.push(reasonOf(error));
+      }
+      return result;
+    } finally {
+      this.batchStore.set(false);
+    }
+  }
+
+  private estimateSurface(mesh: Mesh): ReturnType<typeof estimateSurfaceSize> {
+    const geometry = mesh.geometry;
+    const position = geometry?.getAttribute('position');
+    if (!position) return null;
+    const read = (attribute: { count: number; itemSize: number; getComponent(index: number, component: number): number }, size: number): number[] => {
+      const values = new Array<number>(attribute.count * size);
+      for (let i = 0; i < attribute.count; i++) {
+        for (let c = 0; c < size; c++) values[i * size + c] = attribute.getComponent(i, c);
+      }
+      return values;
+    };
+    const uv = geometry.getAttribute('uv');
+    // The size of the part as modeled: its own transform and its parents', without the fit to the view.
+    let matrix: number[] | null = null;
+    if (this.root) {
+      mesh.updateWorldMatrix(true, false);
+      matrix = new Matrix4().copy(this.root.matrixWorld).invert().multiply(mesh.matrixWorld).toArray();
+    }
+    return estimateSurfaceSize(
+      {
+        positions: read(position, 3),
+        uvs: uv ? read(uv, 2) : null,
+        indices: geometry.index ? Array.from(geometry.index.array) : null,
+        matrix,
+      },
+      this.unitCm,
+    );
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -616,7 +1022,8 @@ export class MaterialEngine implements MaterialEngineHooks {
   private mount(entry: PartEntry, material: MeshPhysicalMaterial | null): void {
     const previous = entry.current;
     entry.current = material;
-    entry.mesh.material = material ?? entry.initial;
+    // A preview stays on top; what was mounted shows once the preview is gone.
+    if (!entry.preview) entry.mesh.material = material ?? entry.initial;
     if (material) material.needsUpdate = true;
     this.syncTangents(entry);
     this.view?.surface?.materialMounted(entry.mesh);
@@ -638,14 +1045,15 @@ export class MaterialEngine implements MaterialEngineHooks {
   private syncTangents(entry: PartEntry): void {
     const geometry = entry.mesh.geometry;
     if (!geometry) return;
-    if (entry.current && usesAnisotropy(entry.current)) {
+    const shown = entry.preview ?? entry.current;
+    if (shown && usesAnisotropy(shown)) {
       // A new attribute means the shader has to be built again with tangents (MA-173).
-      if (ensureAxisTangents(entry.mesh, this.config.tangentAxis) === 'created') entry.current.needsUpdate = true;
+      if (ensureAxisTangents(entry.mesh, this.config.tangentAxis) === 'created') shown.needsUpdate = true;
       return;
     }
     if (!hasGeneratedTangents(geometry)) return;
     const sharing = [...this.parts.values()].filter((other) => other.mesh.geometry === geometry);
-    if (sharing.some((other) => usesAnisotropy(other.current))) return;
+    if (sharing.some((other) => usesAnisotropy(other.preview ?? other.current))) return;
     restoreTangents(geometry);
     for (const other of sharing) {
       const shown = other.mesh.material as Material | Material[];
@@ -717,12 +1125,7 @@ export class MaterialEngine implements MaterialEngineHooks {
 
     let texture: Texture;
     try {
-      texture = createTaskTexture(shared, job.key, job.task, {
-        lumaWeights: this.config.lumaWeights,
-        whitePointPercentile: this.config.whitePointPercentile,
-        log: (diagnostic) => this.report({ ...diagnostic, partKey: job.partKey }),
-        createCanvas: this.options.createCanvas,
-      });
+      texture = createTaskTexture(shared, job.key, job.task, this.grayscaleOptions(job.partKey));
     } catch (error) {
       this.dropJob(job);
       return this.fail(job, error);
@@ -778,8 +1181,8 @@ export class MaterialEngine implements MaterialEngineHooks {
     this.snapshotStore.set([...this.table.values()]);
   }
 
-  private setFailures(failures: readonly TextureFailure[]): void {
-    if (failures.length === this.failureStore.value.length) return;
+  private setFailures(failures: readonly TextureFailure[], force = false): void {
+    if (!force && failures.length === this.failureStore.value.length) return;
     this.failureStore.set(failures);
   }
 

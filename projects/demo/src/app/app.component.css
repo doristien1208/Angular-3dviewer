@@ -74,6 +74,10 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  /* The material panel is placed inside the stage, so it follows the height of the bar above. */
+  --m3d-editor-position: absolute;
+  --m3d-editor-top-inset: 0px;
+  --m3d-editor-height: 100%;
 }
 
 .demo-picked,

@@ -1,0 +1,84 @@
+:host {
+  display: block;
+}
+
+:host([data-disabled='true']) {
+  opacity: var(--m3d-editor-disabled-opacity, 0.4);
+}
+
+.m3d-editor__field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m3d-editor__field-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--m3d-editor-label-size, 12px);
+  color: var(--m3d-editor-label, inherit);
+}
+
+.m3d-editor__field-sublabel {
+  margin-left: 4px;
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+}
+
+.m3d-editor__number-wrap {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+  font-size: 12px;
+}
+
+.m3d-editor__number {
+  box-sizing: border-box;
+  width: var(--m3d-editor-number-width, 64px);
+  padding: 2px 6px;
+  border: 1px solid var(--m3d-editor-border, #3f3f46);
+  border-radius: 4px;
+  background: var(--m3d-editor-input-bg, #18181b);
+  color: var(--m3d-editor-fg, #f4f4f5);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: text;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.m3d-editor__number::-webkit-outer-spin-button,
+.m3d-editor__number::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+/* The one number without a slider keeps its arrows. */
+.m3d-editor__number--spin {
+  -moz-appearance: auto;
+  appearance: auto;
+}
+
+.m3d-editor__number--spin::-webkit-outer-spin-button,
+.m3d-editor__number--spin::-webkit-inner-spin-button {
+  -webkit-appearance: auto;
+}
+
+.m3d-editor__number:focus-visible,
+.m3d-editor__slider:focus-visible {
+  outline: 2px solid var(--m3d-editor-accent, #00baff);
+  outline-offset: 1px;
+}
+
+.m3d-editor__slider {
+  display: block;
+  width: 100%;
+  margin: 6px 0 0;
+  accent-color: var(--m3d-editor-accent, #00baff);
+}

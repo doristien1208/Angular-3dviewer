@@ -1,0 +1,177 @@
+/*
+ * Messages sit above everything of the package; the dialog sits above the messages. Neither
+ * covers the page: what is around them stays usable.
+ */
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: var(--m3d-messages-layer, 1000);
+  pointer-events: none;
+  font-family: var(--m3d-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  font-size: 13px;
+  --m3d-editor-icon-size: 18px;
+}
+
+.m3d-messages__toasts {
+  position: absolute;
+  top: var(--m3d-messages-toast-top, 5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(440px, calc(100vw - 1.5rem));
+}
+
+.m3d-messages__toast,
+.m3d-messages__dialog {
+  pointer-events: auto;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--m3d-messages-border, #3f3f46);
+  border-left: 3px solid var(--m3d-messages-tone);
+  border-radius: 8px;
+  background: var(--m3d-messages-bg, #27272a);
+  color: var(--m3d-messages-fg, #f4f4f5);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+
+.m3d-messages__toast {
+  padding: 10px 12px;
+  animation: m3d-messages-in 300ms ease-out;
+}
+
+[data-tone='success'] {
+  --m3d-messages-tone: var(--m3d-messages-success, #4ade80);
+}
+[data-tone='error'] {
+  --m3d-messages-tone: var(--m3d-messages-error, #f87171);
+}
+[data-tone='warning'] {
+  --m3d-messages-tone: var(--m3d-messages-warning, #fbbf24);
+}
+[data-tone='info'] {
+  --m3d-messages-tone: var(--m3d-messages-info, #38bdf8);
+}
+
+.m3d-messages__tone {
+  margin-top: 1px;
+  color: var(--m3d-messages-tone);
+}
+
+.m3d-messages__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.m3d-messages__dismiss {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--m3d-messages-fg-muted, #a1a1aa);
+  cursor: pointer;
+  --m3d-editor-icon-size: 14px;
+}
+
+.m3d-messages__dismiss:hover {
+  color: var(--m3d-messages-fg, #f4f4f5);
+}
+
+.m3d-messages__dialog {
+  position: absolute;
+  top: var(--m3d-messages-dialog-top, 6rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(52rem, calc(100vw - 1rem));
+  padding: 16px 18px;
+  --m3d-editor-icon-size: 22px;
+}
+
+.m3d-messages__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.m3d-messages__title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.m3d-messages__message {
+  margin: 0;
+  color: var(--m3d-messages-fg-muted, #d4d4d8);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.m3d-messages__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.m3d-messages__button {
+  width: 100%;
+  padding: 7px 14px;
+  border: 1px solid var(--m3d-messages-border, #52525b);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.m3d-messages__button:hover {
+  background: rgb(255 255 255 / 0.07);
+}
+
+.m3d-messages__button--primary {
+  border-color: var(--m3d-messages-accent, #00baff);
+  background: var(--m3d-messages-accent, #00baff);
+  color: var(--m3d-messages-accent-fg, #0b1220);
+  font-weight: 600;
+}
+
+.m3d-messages__button--primary:hover {
+  background: color-mix(in srgb, var(--m3d-messages-accent, #00baff) 85%, white);
+}
+
+.m3d-messages__button:focus-visible,
+.m3d-messages__dismiss:focus-visible {
+  outline: 2px solid var(--m3d-messages-accent, #00baff);
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .m3d-messages__buttons {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+
+  .m3d-messages__button {
+    width: auto;
+    min-width: 7.5rem;
+  }
+}
+
+@keyframes m3d-messages-in {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-messages__toast {
+    animation: none;
+  }
+}

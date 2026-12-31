@@ -244,7 +244,8 @@ describe('buildMaterial', () => {
     });
     expect([material.opacity, material.transmission]).toEqual([0.4, 0.3]);
     expect(material.thickness).toBeCloseTo(0.3, 12);
-    expect([material.transparent, material.depthWrite, material.alphaTest]).toEqual([true, false, 0]);
+    // It fades, so it is blended; it transmits, so it still writes depth.
+    expect([material.transparent, material.depthWrite, material.alphaTest]).toEqual([true, true, 0]);
     expect(tasks.map((task) => [task.slot, task.postProcess, task.colorSpace])).toEqual([
       ['alphaMap', 'grayscale', NoColorSpace],
       ['transmissionMap', null, NoColorSpace],
@@ -271,7 +272,8 @@ describe('buildMaterial', () => {
     expect([material.ior, material.opacity]).toEqual([1.5, 1]);
     expect(material.transmission).toBeCloseTo(0.8, 12);
     expect(material.thickness).toBe(1.5);
-    expect(material.transparent).toBe(true);
+    // Glass is not blended: it would not write depth, and the ground would be drawn over it.
+    expect([material.transparent, material.depthWrite]).toEqual([false, true]);
     expect(tasks).toEqual([jasmine.objectContaining({ slot: 'transmissionMap', ref: 'o.png', postProcess: 'invertedGrayscale', colorSpace: NoColorSpace })]);
 
     const solid = build({ ior: { value: 1.5 }, opacity: { value: 1, texture: 'o.png' }, transmission: { value: 1, texture: 't.png' } });
@@ -299,18 +301,23 @@ describe('buildMaterial', () => {
     expect(material.version).toBeGreaterThan(version);
     expect(material.alphaToCoverage).toBe(false);
 
-    const cases: [(m: MeshPhysicalMaterial) => void, boolean][] = [
-      [(m) => (m.opacity = 0.99), true],
-      [(m) => (m.transmission = 0.01), true],
-      [(m) => (m.alphaMap = new MeshPhysicalMaterial().map ?? ({} as never)), true],
-      [(m) => (m.transmissionMap = {} as never), true],
-      [(m) => (m.opacity = 1), false],
+    // What the material holds, whether it is blended, whether it writes depth.
+    const cases: [(m: MeshPhysicalMaterial) => void, boolean, boolean][] = [
+      [(m) => (m.opacity = 0.99), true, false],
+      [(m) => (m.alphaMap = {} as never), true, false],
+      [(m) => (m.opacity = 1), false, true],
+      // Light passing through is not blending: such a surface is drawn before every blended
+      // object and must hide what is behind it.
+      [(m) => (m.transmission = 0.01), false, true],
+      [(m) => ((m.transmission = 0.5), (m.transmissionMap = {} as never)), false, true],
+      [(m) => ((m.transmission = 0.5), (m.opacity = 0.5)), true, true],
+      [(m) => ((m.transmission = 0.5), (m.alphaMap = {} as never)), true, true],
     ];
-    for (const [change, transparent] of cases) {
+    for (const [change, transparent, depthWrite] of cases) {
       const fresh = new MeshPhysicalMaterial();
       change(fresh);
       updateTransparency(fresh);
-      expect([fresh.transparent, fresh.depthWrite]).toEqual([transparent, !transparent]);
+      expect([fresh.transparent, fresh.depthWrite]).toEqual([transparent, depthWrite]);
     }
   });
 

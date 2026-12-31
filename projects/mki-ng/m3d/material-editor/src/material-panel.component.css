@@ -1,0 +1,186 @@
+/*
+ * The panel floats over the right edge of the view, below the bar of the host, and never
+ * changes the size of the view. Everything is set through variables with the `--m3d-editor`
+ * prefix; set them on any element around the editor.
+ *
+ * By default the panel is placed against the window. A host that wants it inside a box of its
+ * own sets `--m3d-editor-position: absolute`, `--m3d-editor-top-inset: 0px` and
+ * `--m3d-editor-height: 100%` on that box.
+ */
+:host {
+  position: var(--m3d-editor-position, fixed);
+  top: var(--m3d-editor-top-inset, 3.125rem);
+  right: 0;
+  z-index: var(--m3d-editor-layer, 20);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: var(--m3d-editor-width, 24rem);
+  max-width: 100vw;
+  height: var(--m3d-editor-height, calc(100vh - var(--m3d-editor-top-inset, 3.125rem)));
+  height: var(--m3d-editor-height, calc(100dvh - var(--m3d-editor-top-inset, 3.125rem)));
+  overflow: hidden;
+  border-left: 1px solid var(--m3d-editor-border, #3f3f46);
+  background: var(--m3d-editor-bg, #27272a);
+  color: var(--m3d-editor-fg, #f4f4f5);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.35);
+  font-family: var(--m3d-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  font-size: 13px;
+  /* Dragging a slider must not select the text around it. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.m3d-editor__top {
+  flex: 0 0 auto;
+}
+
+.m3d-editor__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--m3d-editor-border, #3f3f46);
+}
+
+.m3d-editor__close {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.m3d-editor__close:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.m3d-editor__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.m3d-editor__unsaved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--m3d-editor-warning, #fbbf24);
+  font-size: 12px;
+}
+
+.m3d-editor__unsaved-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.m3d-editor__part-card {
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--m3d-editor-border, #3f3f46);
+  font-size: 12px;
+}
+
+.m3d-editor__part-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.m3d-editor__part-row + .m3d-editor__part-row {
+  margin-top: 4px;
+}
+
+.m3d-editor__part-row dt {
+  flex: 0 0 auto;
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+}
+
+.m3d-editor__part-row dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m3d-editor__preview {
+  position: relative;
+  height: var(--m3d-editor-preview-height, 192px);
+  border-bottom: 2px solid var(--m3d-editor-border, #3f3f46);
+  background: var(--m3d-editor-preview-bg, #1e1e1e);
+}
+
+.m3d-editor__preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.m3d-editor__env-switch {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+}
+
+.m3d-editor__env-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--m3d-editor-border, #3f3f46);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.5);
+  color: var(--m3d-editor-fg, #f4f4f5);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  --m3d-editor-icon-size: 12px;
+}
+
+.m3d-editor__env-option[aria-pressed='true'] {
+  border-color: var(--m3d-editor-accent, #00baff);
+  color: var(--m3d-editor-accent, #00baff);
+}
+
+/* The body and the actions share one box, so one mask covers both. */
+.m3d-editor__work {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.m3d-editor__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1rem 1rem 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--m3d-editor-scrollbar-thumb, #3f3f46) transparent;
+}
+
+.m3d-editor__body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.m3d-editor__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.m3d-editor__body::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--m3d-editor-scrollbar-thumb, #3f3f46);
+}
+
+.m3d-editor__body::-webkit-scrollbar-thumb:hover {
+  background: var(--m3d-editor-scrollbar-thumb-hover, #00baff);
+}

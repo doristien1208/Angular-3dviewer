@@ -1,0 +1,120 @@
+/* The actions at the bottom of the panel: apply scope and the three buttons. */
+.m3d-editor__actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--m3d-editor-border, #3f3f46);
+}
+
+.m3d-editor__scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.m3d-editor__scope-label {
+  flex: 0 0 auto;
+  margin-right: 2px;
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+}
+
+.m3d-editor__scope-option {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--m3d-editor-border, #3f3f46);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.m3d-editor__scope-option[data-selected='true'] {
+  border-color: var(--m3d-editor-accent, #00baff);
+  background: color-mix(in srgb, var(--m3d-editor-accent, #00baff) 16%, transparent);
+  color: var(--m3d-editor-accent, #00baff);
+  font-weight: 600;
+}
+
+.m3d-editor__scope-option:disabled {
+  opacity: var(--m3d-editor-disabled-opacity, 0.4);
+  cursor: default;
+}
+
+.m3d-editor__scope-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  font-size: 11px;
+}
+
+.m3d-editor__scope-hint {
+  margin: 0;
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Reset, cancel and apply share the row as 1 : 1 : 1.6. */
+.m3d-editor__buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 8px;
+}
+
+.m3d-editor__apply-wrap {
+  display: flex;
+  min-width: 0;
+}
+
+.m3d-editor__apply-wrap > .m3d-editor__button {
+  flex: 1 1 auto;
+}
+
+.m3d-editor__button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--m3d-editor-border, #52525b);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  --m3d-editor-icon-size: 14px;
+}
+
+.m3d-editor__button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.07);
+}
+
+.m3d-editor__button--primary {
+  border-color: var(--m3d-editor-accent, #00baff);
+  background: var(--m3d-editor-accent, #00baff);
+  color: var(--m3d-editor-accent-fg, #0b1220);
+  font-weight: 600;
+}
+
+.m3d-editor__button--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--m3d-editor-accent, #00baff) 85%, white);
+}
+
+.m3d-editor__button:disabled {
+  opacity: var(--m3d-editor-disabled-opacity, 0.4);
+  cursor: not-allowed;
+}

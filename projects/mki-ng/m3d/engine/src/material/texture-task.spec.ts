@@ -219,7 +219,7 @@ describe('texture tasks', () => {
     expect(material.roughnessMap).toBeTruthy();
     expect(material.version).toBe(version + 1);
     expect(material.transparent).toBe(false);
-    mountTaskTexture(material, task({ slot: 'transmissionMap' }), new Texture());
+    mountTaskTexture(material, task({ slot: 'alphaMap' }), new Texture());
     expect([material.transparent, material.depthWrite]).toEqual([true, false]);
   });
 });

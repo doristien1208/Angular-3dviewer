@@ -230,4 +230,10 @@ export interface MaterialEngineHooks {
   setMaxAnisotropy?(value: number): void;
   /** Whether a material is still loading. While it is, the active part cannot change. */
   isLoading?(): boolean;
+  /** Whether an editor asked that the active part stays as it is, for example while it saves. */
+  isEditLocked?(): boolean;
+  /** Whether the material edit in progress may be left. Used when the host gives no hook of its own. */
+  confirmLeave?(): boolean | Promise<boolean>;
+  /** Shows a message to the user. Used when the host gives no hook of its own. */
+  notifyUser?(message: { tone: 'success' | 'error' | 'warning' | 'info'; text: string; code?: string }): void;
 }

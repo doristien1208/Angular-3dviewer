@@ -1,0 +1,434 @@
+<div class="m3d-editor__top">
+  <header class="m3d-editor__header">
+    <button type="button" class="m3d-editor__close" [attr.aria-label]="labels.close" [attr.title]="labels.close" (click)="cancel()">
+      <m3d-editor-icon name="close" />
+    </button>
+    <h2 class="m3d-editor__title">{{ labels.panel }}</h2>
+    @if (state().dirty) {
+      <span class="m3d-editor__unsaved" [attr.title]="labels.unsavedHint">
+        <span class="m3d-editor__unsaved-dot" aria-hidden="true"></span>{{ labels.unsaved }}
+      </span>
+    }
+  </header>
+
+  @if (state().partKey !== null) {
+    <dl class="m3d-editor__part-card">
+      <div class="m3d-editor__part-row">
+        <dt>{{ labels.partName }}</dt>
+        <dd [attr.title]="state().partName">{{ state().partName }}</dd>
+      </div>
+      @if (state().partLabel) {
+        <div class="m3d-editor__part-row">
+          <dt>{{ labels.partLabel }}</dt>
+          <dd [attr.title]="state().partLabel">{{ state().partLabel }}</dd>
+        </div>
+      }
+    </dl>
+  }
+
+  <div class="m3d-editor__preview">
+    <canvas #canvas class="m3d-editor__preview-canvas" role="img" [attr.aria-label]="labels.preview"></canvas>
+    @if (previewEnvironments.length > 0) {
+      <div class="m3d-editor__env-switch" [attr.inert]="state().loading ? '' : null">
+        <button
+          type="button"
+          class="m3d-editor__env-option"
+          [attr.aria-pressed]="environment() === studioKey"
+          (click)="selectEnvironment(studioKey)"
+        >
+          <m3d-editor-icon name="studio" />{{ labels.studio }}
+        </button>
+        @for (item of previewEnvironments; track item.key) {
+          <button
+            type="button"
+            class="m3d-editor__env-option"
+            [attr.aria-pressed]="environment() === item.key"
+            (click)="selectEnvironment(item.key)"
+          >
+            <m3d-editor-icon name="environment" />{{ item.label }}
+          </button>
+        }
+      </div>
+    }
+    @if (state().loading) {
+      <div class="m3d-editor__loading"><span class="m3d-editor__spinner" aria-hidden="true"></span></div>
+    }
+  </div>
+</div>
+
+<div class="m3d-editor__work">
+  <div class="m3d-editor__body" [attr.inert]="state().loading ? '' : null">
+    <!-- Basic channels -->
+    <section class="m3d-editor__section" [attr.data-open]="open().basic ? 'true' : 'false'">
+      <button
+        type="button"
+        class="m3d-editor__section-header"
+        id="m3d-editor-basic-title"
+        aria-controls="m3d-editor-basic"
+        [attr.aria-expanded]="open().basic"
+        (click)="toggle('basic')"
+      >
+        <m3d-editor-icon class="m3d-editor__section-arrow" name="chevron" />{{ labels.basic }}
+      </button>
+      @if (open().basic) {
+        <div class="m3d-editor__section-body" id="m3d-editor-basic" role="region" aria-labelledby="m3d-editor-basic-title">
+          <div class="m3d-editor__field m3d-editor__base-color" [attr.data-tint]="state().layer.grayscaleTint ? 'on' : 'off'">
+            <span class="m3d-editor__field-label" id="m3d-editor-base-color">{{ labels.baseColor }}</span>
+            <div class="m3d-editor__color-row">
+              <input
+                class="m3d-editor__color"
+                type="color"
+                aria-labelledby="m3d-editor-base-color"
+                [value]="baseColor()"
+                [disabled]="colorOff()"
+                (input)="setBaseColor($event)"
+              />
+              <span class="m3d-editor__hex">{{ baseColor() }}</span>
+              <label class="m3d-editor__check">
+                <input type="checkbox" [checked]="state().layer.grayscaleTint" [disabled]="editingOff()" (change)="setTint($event)" />
+                {{ labels.tint }}
+              </label>
+            </div>
+            @if (paletteSource) {
+              <m3d-palette
+                [state]="paletteState()"
+                [labels]="labels"
+                [swatchId]="swatchId()"
+                [disabled]="editingOff()"
+                (opened)="loadPalette()"
+                (pick)="pickSwatch($event)"
+                (clear)="clearSwatch()"
+              />
+            }
+            <m3d-texture-row
+              [channel]="channelName('baseColor')"
+              [hasTexture]="textures().baseColor.has"
+              [thumbUrl]="textures().baseColor.thumb"
+              [status]="textures().baseColor.status"
+              [originText]="textures().baseColor.origin"
+              [disabled]="editingOff()"
+              [accept]="acceptTypes()"
+              [uploadLabel]="labels.textureUpload"
+              [replaceLabel]="labels.textureReplace"
+              [removeLabel]="labels.textureRemove"
+              [loadingLabel]="labels.textureLoading"
+              [failedLabel]="labels.textureFailed"
+              (upload)="upload('baseColor', $event)"
+              (remove)="removeTexture('baseColor')"
+            />
+          </div>
+
+          @for (row of basic(); track row.name) {
+            <div class="m3d-editor__channel" [attr.data-channel]="row.name" [attr.data-warning]="row.warning ? 'true' : null">
+              <m3d-number-field
+                [label]="row.label"
+                [sublabel]="row.sublabel"
+                [value]="row.value"
+                [min]="row.min"
+                [max]="row.max"
+                [step]="row.step"
+                [decimals]="row.decimals"
+                [disabled]="editingOff()"
+                (valueChange)="setScalar(row.name, $event)"
+              />
+              @if (row.hint) {
+                <p class="m3d-editor__mode-hint">{{ row.hint }}</p>
+              }
+              @if (row.texture; as channel) {
+                <m3d-texture-row
+                  [channel]="channelName(channel)"
+                  [hasTexture]="textures()[channel].has"
+                  [thumbUrl]="textures()[channel].thumb"
+                  [status]="textures()[channel].status"
+                  [originText]="textures()[channel].origin"
+                  [disabled]="editingOff()"
+                  [accept]="acceptTypes()"
+                  [uploadLabel]="labels.textureUpload"
+                  [replaceLabel]="labels.textureReplace"
+                  [removeLabel]="labels.textureRemove"
+                  [loadingLabel]="labels.textureLoading"
+                  [failedLabel]="labels.textureFailed"
+                  (upload)="upload(channel, $event)"
+                  (remove)="removeTexture(channel)"
+                />
+              }
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- UV -->
+    <section class="m3d-editor__section" [attr.data-open]="open().uv ? 'true' : 'false'">
+      <button
+        type="button"
+        class="m3d-editor__section-header"
+        id="m3d-editor-uv-title"
+        aria-controls="m3d-editor-uv"
+        [attr.aria-expanded]="open().uv"
+        (click)="toggle('uv')"
+      >
+        <m3d-editor-icon class="m3d-editor__section-arrow" name="chevron" />{{ labels.uv }}
+      </button>
+      @if (open().uv) {
+        <div class="m3d-editor__section-body" id="m3d-editor-uv" role="region" aria-labelledby="m3d-editor-uv-title">
+          <m3d-number-field
+            [label]="labels.offsetX"
+            [value]="state().layer.uv.offsetX"
+            [min]="-0.5"
+            [max]="0.5"
+            [step]="0.01"
+            [disabled]="editingOff()"
+            (valueChange)="setOffset('x', $event)"
+          />
+          <m3d-number-field
+            [label]="labels.offsetY"
+            [value]="state().layer.uv.offsetY"
+            [min]="-0.5"
+            [max]="0.5"
+            [step]="0.01"
+            [disabled]="editingOff()"
+            (valueChange)="setOffset('y', $event)"
+          />
+          <div class="m3d-editor__repeat-limit">
+            <m3d-number-field
+              [label]="labels.repeatMax"
+              [value]="state().layer.uv.repeatMax"
+              [min]="1"
+              [max]="10000"
+              [step]="1"
+              [decimals]="0"
+              [slider]="false"
+              spinner
+              [disabled]="editingOff()"
+              (valueChange)="setRepeatMax($event)"
+            />
+            <label class="m3d-editor__check">
+              <input type="checkbox" [checked]="linked()" [disabled]="editingOff()" (change)="setLinked($event)" />
+              {{ labels.linkRepeat }}
+            </label>
+          </div>
+          <m3d-number-field
+            [label]="labels.repeatX"
+            [value]="state().layer.uv.repeatX"
+            [min]="0.1"
+            [max]="state().layer.uv.repeatMax"
+            [step]="repeatStep()"
+            [decimals]="1"
+            [integerStops]="repeatStep() === 1"
+            [disabled]="editingOff()"
+            (valueChange)="setRepeat('x', $event)"
+          />
+          <m3d-number-field
+            [label]="labels.repeatY"
+            [value]="state().layer.uv.repeatY"
+            [min]="0.1"
+            [max]="state().layer.uv.repeatMax"
+            [step]="repeatStep()"
+            [decimals]="1"
+            [integerStops]="repeatStep() === 1"
+            [disabled]="editingOff()"
+            (valueChange)="setRepeat('y', $event)"
+          />
+          <m3d-number-field
+            [label]="labels.rotation"
+            [value]="state().layer.uv.rotation"
+            [min]="0"
+            [max]="360"
+            [step]="1"
+            [decimals]="0"
+            suffix="°"
+            [disabled]="editingOff()"
+            (valueChange)="setRotation($event)"
+          />
+          <fieldset class="m3d-editor__tile" [disabled]="editingOff()">
+            <legend class="m3d-editor__field-label">{{ labels.tileSize }}</legend>
+            <label class="m3d-editor__tile-box">
+              <span>{{ labels.tileWidth }}</span>
+              <input
+                #tileWidth
+                class="m3d-editor__number"
+                type="number"
+                inputmode="decimal"
+                min="0"
+                step="any"
+                [value]="state().layer.tileSize?.x ?? ''"
+                (change)="commitTileSize(tileWidth, tileHeight)"
+              />
+            </label>
+            <label class="m3d-editor__tile-box">
+              <span>{{ labels.tileHeight }}</span>
+              <input
+                #tileHeight
+                class="m3d-editor__number"
+                type="number"
+                inputmode="decimal"
+                min="0"
+                step="any"
+                [value]="state().layer.tileSize?.y ?? ''"
+                (change)="commitTileSize(tileWidth, tileHeight)"
+              />
+            </label>
+          </fieldset>
+          <button
+            type="button"
+            class="m3d-editor__auto-fill"
+            [attr.data-status]="state().autoFill"
+            [disabled]="editingOff() || state().autoFill !== 'ready'"
+            (click)="autoFill()"
+          >
+            {{ autoFillText() }}
+          </button>
+          @if (state().surfaceSize?.origin === 'estimated') {
+            <p class="m3d-editor__note">{{ labels.surfaceEstimated }}</p>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- Extra effects -->
+    <section class="m3d-editor__section" [attr.data-open]="open().advanced ? 'true' : 'false'">
+      <button
+        type="button"
+        class="m3d-editor__section-header"
+        id="m3d-editor-advanced-title"
+        aria-controls="m3d-editor-advanced"
+        [attr.aria-expanded]="open().advanced"
+        (click)="toggle('advanced')"
+      >
+        <m3d-editor-icon class="m3d-editor__section-arrow" name="chevron" />{{ labels.advanced }}
+      </button>
+      @if (open().advanced) {
+        <div class="m3d-editor__section-body" id="m3d-editor-advanced" role="region" aria-labelledby="m3d-editor-advanced-title">
+          @for (row of sheen(); track row.name) {
+            <m3d-number-field
+              [label]="row.label"
+              [value]="row.value"
+              [min]="row.min"
+              [max]="row.max"
+              [step]="row.step"
+              [decimals]="row.decimals"
+              [disabled]="editingOff()"
+              (valueChange)="setScalar(row.name, $event)"
+            />
+          }
+          <div class="m3d-editor__field">
+            <span class="m3d-editor__field-label" id="m3d-editor-sheen-color">{{ labels.sheenColor }}</span>
+            <div class="m3d-editor__color-row">
+              <input
+                class="m3d-editor__color"
+                type="color"
+                aria-labelledby="m3d-editor-sheen-color"
+                [value]="sheenColor()"
+                [disabled]="editingOff()"
+                (input)="setSheenColor($event)"
+              />
+              <span class="m3d-editor__hex">{{ sheenColor() }}</span>
+            </div>
+          </div>
+          @for (row of effects(); track row.name) {
+            <m3d-number-field
+              [label]="row.label"
+              [value]="row.value"
+              [min]="row.min"
+              [max]="row.max"
+              [step]="row.step"
+              [decimals]="row.decimals"
+              [disabled]="editingOff()"
+              (valueChange)="setScalar(row.name, $event)"
+            />
+          }
+        </div>
+      }
+    </section>
+  </div>
+
+  <footer class="m3d-editor__actions" [attr.inert]="state().loading ? '' : null">
+    @if (state().partKey !== null) {
+      <div class="m3d-editor__scope" role="radiogroup" [attr.aria-label]="labels.scope">
+        <span class="m3d-editor__scope-label" aria-hidden="true">{{ labels.scope }}</span>
+        <button
+          type="button"
+          class="m3d-editor__scope-option"
+          role="radio"
+          [attr.aria-checked]="state().scope === 'part'"
+          [attr.data-selected]="state().scope === 'part' ? 'true' : 'false'"
+          [attr.title]="labels.scopePartHint"
+          (click)="setScope('part')"
+        >
+          {{ labels.scopePart }}
+        </button>
+        <button
+          type="button"
+          class="m3d-editor__scope-option"
+          role="radio"
+          [attr.aria-checked]="state().scope === 'selected'"
+          [attr.data-selected]="state().scope === 'selected' ? 'true' : 'false'"
+          [attr.title]="labels.scopeSelectedHint(state().selectedTotal)"
+          [disabled]="!state().selectedAvailable"
+          (click)="setScope('selected')"
+        >
+          {{ labels.scopeSelected }} <span class="m3d-editor__scope-count">{{ state().selectedTotal }}</span>
+        </button>
+        <button
+          type="button"
+          class="m3d-editor__scope-option"
+          role="radio"
+          [attr.aria-checked]="state().scope === 'group'"
+          [attr.data-selected]="state().scope === 'group' ? 'true' : 'false'"
+          [attr.title]="labels.scopeGroupHint"
+          [disabled]="!state().groupAvailable"
+          (click)="setScope('group')"
+        >
+          {{ labels.scopeGroup }}
+        </button>
+      </div>
+      @if (state().scope !== 'part') {
+        <p class="m3d-editor__scope-hint">{{ labels.scopeNote(state().partName ?? '', state().batchTargets.length + 1) }}</p>
+      }
+    }
+    @if (state().readOnly) {
+      <p class="m3d-editor__note" id="m3d-editor-read-only">{{ labels.readOnlyNote }}</p>
+    }
+    <div class="m3d-editor__buttons">
+      <button
+        type="button"
+        class="m3d-editor__button"
+        [attr.title]="labels.resetHint"
+        [disabled]="state().loading || state().saving || state().partKey === null"
+        (click)="reset()"
+      >
+        <m3d-editor-icon name="reset" />{{ labels.reset }}
+      </button>
+      <button type="button" class="m3d-editor__button" [disabled]="state().saving" (click)="cancel()">{{ labels.cancel }}</button>
+      <span class="m3d-editor__apply-wrap" [attr.title]="state().readOnly ? labels.readOnlyNote : null">
+        <button
+          type="button"
+          class="m3d-editor__button m3d-editor__button--primary"
+          [attr.aria-describedby]="state().readOnly ? 'm3d-editor-read-only' : null"
+          [disabled]="!state().canApply"
+          (click)="apply()"
+        >
+          {{ applyText() }}
+        </button>
+      </span>
+    </div>
+  </footer>
+
+  @if (state().loading) {
+    <div class="m3d-editor__loading m3d-editor__loading--work">
+      <span class="m3d-editor__spinner" aria-hidden="true"></span>
+      <span>{{ labels.loading }}</span>
+    </div>
+  }
+</div>
+
+<div class="m3d-editor__sr" aria-live="polite">
+  @if (state().loading) {
+    {{ labels.loading }}
+  } @else if (state().saving) {
+    {{ labels.saving }}
+  } @else if (state().dirty) {
+    {{ labels.unsaved }}
+  }
+</div>

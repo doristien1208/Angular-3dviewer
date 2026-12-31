@@ -1036,7 +1036,7 @@ export class ViewerCore {
     // whose part is gone closes (VW-323).
     const activeBefore = this.selection.state.activeKey;
     this.selection.setModelParts(this.partIndex.keys());
-    if (activeBefore !== null && this.selection.state.activeKey === null) this.panels.hideMaterialPanel();
+    if (activeBefore !== null && this.selection.state.activeKey === null) this.leaveMaterialEdit();
     this.applyHideUnselected();
     this.syncOutline();
 
@@ -1093,7 +1093,7 @@ export class ViewerCore {
       hideUnselected: false,
     });
     // The part being edited is gone, so its panel closes (VW-323).
-    if (activeBefore !== null) this.panels.hideMaterialPanel();
+    if (activeBefore !== null) this.leaveMaterialEdit();
     this.applyHideUnselected();
     this.syncOutline();
     this.loop.shadowsDirty = true;
@@ -1105,7 +1105,8 @@ export class ViewerCore {
 
   private createSelection(): SelectionStore {
     const store = new SelectionStore();
-    store.isMaterialLocked = () => this.materialEngine.isLoading?.() === true;
+    store.isMaterialLocked = () =>
+      this.materialEngine.isLoading?.() === true || this.materialEngine.isEditLocked?.() === true;
     return store;
   }
 
@@ -1205,15 +1206,26 @@ export class ViewerCore {
     return this.selection.isMaterialLocked();
   }
 
+  /** The part that was being edited no longer exists: nothing of the edit stays (VW-323). */
+  private leaveMaterialEdit(): void {
+    this.selection.clearMaterial();
+    this.selection.setTreeSelection(null);
+    this.panels.hideMaterialPanel();
+  }
+
   private notifyMaterialLoading(): void {
     const notice: ViewerNotice = { level: 'info', code: 'material-loading', message: this.config.materialLoadingMessage };
-    this.hooks.notify?.(notice);
+    // The host's own hook wins; without one the material engine shows the message.
+    if (this.hooks.notify) this.hooks.notify(notice);
+    else this.materialEngine.notifyUser?.({ tone: 'info', text: notice.message, code: notice.code });
     this.emit('notice', notice);
   }
 
-  /** Runs `proceed` once the host lets the edit in progress be left. */
+  /** Runs `proceed` once the edit in progress may be left: the host decides, else the material engine. */
   private throughLeaveGate(proceed: () => void): void {
-    const answer = this.hooks.confirmLeaveEdit ? this.hooks.confirmLeaveEdit() : true;
+    const answer = this.hooks.confirmLeaveEdit
+      ? this.hooks.confirmLeaveEdit()
+      : (this.materialEngine.confirmLeave?.() ?? true);
     if (typeof answer === 'boolean') {
       if (answer) proceed();
       return;
@@ -1313,10 +1325,7 @@ export class ViewerCore {
       this.selection.setPartInfo(null);
       this.selection.setTreeSelection(null);
     }
-    if (previous.materialPanelVisible && !state.materialPanelVisible) {
-      this.selection.clearMaterial();
-      this.selection.setTreeSelection(null);
-    }
+    // Hiding the material panel keeps the selection, so the same parts can be edited again (VW-155).
     this.syncViewSelection();
   }
 

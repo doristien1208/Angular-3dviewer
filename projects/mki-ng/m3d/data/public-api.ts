@@ -16,3 +16,4 @@ export * from './src/surface-size';
 export * from './src/part-key';
 export * from './src/adapters';
 export * from './src/storage';
+export { cloneValue } from './src/util';

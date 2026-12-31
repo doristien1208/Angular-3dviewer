@@ -1,0 +1,117 @@
+:host {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--m3d-editor-texture-thumb, 32px);
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.m3d-editor__texture-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--m3d-editor-texture-thumb, 32px);
+  height: var(--m3d-editor-texture-thumb, 32px);
+  overflow: hidden;
+  border: 1px solid var(--m3d-editor-border, #3f3f46);
+  border-radius: 4px;
+  background: var(--m3d-editor-input-bg, #18181b);
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+}
+
+:host([data-status='failed']) .m3d-editor__texture-thumb {
+  border-color: var(--m3d-editor-danger, #f87171);
+  color: var(--m3d-editor-danger, #f87171);
+}
+
+.m3d-editor__texture-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.m3d-editor__texture-origin {
+  padding: 1px 6px;
+  border: 1px solid var(--m3d-editor-border, #3f3f46);
+  border-radius: 999px;
+  color: var(--m3d-editor-fg-muted, #a1a1aa);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.m3d-editor__texture-space {
+  flex: 1 1 auto;
+}
+
+.m3d-editor__texture-button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--m3d-editor-border, #3f3f46);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--m3d-editor-fg, #f4f4f5);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  --m3d-editor-icon-size: 14px;
+}
+
+.m3d-editor__texture-button:hover:not(:disabled) {
+  border-color: var(--m3d-editor-accent, #00baff);
+  color: var(--m3d-editor-accent, #00baff);
+}
+
+.m3d-editor__texture-button--remove:hover:not(:disabled) {
+  border-color: var(--m3d-editor-danger, #f87171);
+  color: var(--m3d-editor-danger, #f87171);
+}
+
+.m3d-editor__texture-button:focus-visible {
+  outline: 2px solid var(--m3d-editor-accent, #00baff);
+  outline-offset: 1px;
+}
+
+.m3d-editor__texture-button:disabled {
+  opacity: var(--m3d-editor-disabled-opacity, 0.4);
+  cursor: default;
+}
+
+.m3d-editor__spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgb(255 255 255 / 0.25);
+  border-top-color: var(--m3d-editor-accent, #00baff);
+  border-radius: 50%;
+  animation: m3d-editor-spin 0.8s linear infinite;
+}
+
+.m3d-editor__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes m3d-editor-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-editor__spinner {
+    animation-duration: 2.4s;
+  }
+}

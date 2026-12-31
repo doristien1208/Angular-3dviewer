@@ -349,6 +349,83 @@ describe('Viewer interaction', () => {
       expect(h.core.panels.state.materialPanelVisible).toBeTrue();
     });
 
+    it('ME-407 ME-408 ME-409 the edit lock of the material engine blocks the switch, and the engine shows the notice', () => {
+      let locked = false;
+      let asked = 0;
+      const shown: { tone: string; text: string; code?: string }[] = [];
+      const h = ready({
+        materialEngine: {
+          isEditLocked: () => locked,
+          confirmLeave: () => {
+            asked++;
+            return true;
+          },
+          notifyUser: (message) => void shown.push(message),
+        },
+      });
+      materialMode(h);
+      clickPart(h, 'A');
+      asked = 0;
+      locked = true;
+      clickPart(h, 'B');
+      expect(h.core.selection.state.activeKey).toBe('A');
+      expect(shown).toEqual([{ tone: 'info', text: h.core.config.materialLoadingMessage, code: 'material-loading' }]);
+      // The lock comes before the question about unsaved changes.
+      expect(asked).toBe(0);
+      // Selecting the edited part again is not a switch.
+      clickPart(h, 'A');
+      expect(shown.length).toBe(1);
+      locked = false;
+      clickPart(h, 'B');
+      expect(asked).toBe(1);
+      expect(h.core.selection.state.activeKey).toBe('B');
+    });
+
+    it('ME-391 ME-413 without a hook of the host the material engine decides whether the edit may be left', async () => {
+      let answer: boolean | Promise<boolean> = false;
+      let asked = 0;
+      const h = ready({
+        materialEngine: {
+          confirmLeave: () => {
+            asked++;
+            return answer;
+          },
+        },
+      });
+      materialMode(h);
+      answer = true;
+      clickPart(h, 'A');
+      answer = false;
+      clickPart(h, 'B');
+      click(h, ...BLANK);
+      expect(asked).toBe(3);
+      expect(h.core.selection.state.activeKey).toBe('A');
+      expect(h.core.panels.state.materialPanelVisible).toBeTrue();
+      // An answer that comes later is waited for.
+      answer = Promise.resolve(true);
+      click(h, ...BLANK);
+      expect(h.core.selection.state.activeKey).toBe('A');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.core.selection.state.activeKey).toBeNull();
+      expect(selected(h)).toEqual([]);
+      expect(h.core.panels.state.materialPanelVisible).toBeFalse();
+    });
+
+    it('ME-391 the hook of the host is asked instead of the material engine when both are there', () => {
+      let engineAsked = 0;
+      let hostAsked = 0;
+      const h = ready({
+        materialEngine: { confirmLeave: () => (engineAsked++, false) },
+        hooks: { confirmLeaveEdit: () => (hostAsked++, true) },
+      });
+      materialMode(h);
+      clickPart(h, 'A');
+      clickPart(h, 'B');
+      expect([hostAsked, engineAsked]).toEqual([2, 0]);
+      expect(h.core.selection.state.activeKey).toBe('B');
+    });
+
     it('VW-132 VW-133 VW-145 VW-146 Shift adds a part, Ctrl or Meta removes one (scenario 12)', () => {
       const h = ready();
       materialMode(h);
@@ -687,16 +764,21 @@ describe('Viewer interaction', () => {
       expect(h.outline.targetCount).toBe(0);
     });
 
-    it('VW-155 hiding the material panel clears the material selection', () => {
+    it('VW-155 hiding the material panel keeps the selection, and a click on the active part shows it again', () => {
       const h = ready();
       materialMode(h);
       clickPart(h, 'A');
       clickPart(h, 'B', { shiftKey: true });
+      const tree = h.core.selection.state.treeNodeId;
       h.core.panels.hideMaterialPanel();
-      expect(h.core.selection.state.activeKey).toBeNull();
-      expect(selected(h)).toEqual([]);
-      expect(h.core.selection.state.treeNodeId).toBeNull();
-      expect(h.outline.targetCount).toBe(0);
+      expect(h.core.selection.state.activeKey).toBe('A');
+      expect(selected(h)).toEqual(['A', 'B']);
+      expect(h.core.selection.state.treeNodeId).toBe(tree);
+      expect(h.outline.targetCount).toBe(2);
+
+      clickPart(h, 'A');
+      expect(h.core.panels.state.materialPanelVisible).toBeTrue();
+      expect(selected(h)).toEqual(['A', 'B']);
     });
 
     it('VW-84 VW-363 parts with the same name are selected one by one, by part key', () => {

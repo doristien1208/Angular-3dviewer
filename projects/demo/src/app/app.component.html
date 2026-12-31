@@ -27,7 +27,7 @@
       } @else if (picked()) {
         <span class="demo-picked">{{ picked() }}</span>
       } @else if (viewer.state().hasModel) {
-        <span class="demo-hint">Click a part to select it. Shift-click adds, Ctrl-click removes.</span>
+        <span class="demo-hint">Click a part to edit its material. Shift-click adds, Ctrl-click removes.</span>
       }
     }
   </p>
@@ -71,7 +71,17 @@
     (environmentError)="onEnvironmentError($event)"
     (selectionChange)="onSelection($event)"
   />
+  <m3d-material-editor
+    [engine]="materials"
+    [selection]="selection"
+    [panels]="panels"
+    [storage]="storage"
+    [paletteSource]="palette"
+    [previewEnvironments]="previewEnvironments"
+  />
 </main>
+
+<m3d-messages [center]="messages" />
 
 <m3d-toolbar
   [disabled]="!viewer.state().hasModel"

@@ -183,30 +183,56 @@ export function listTextureTasks(record: MaterialRecord, context: MaterialBuildC
 }
 
 /**
- * Sets the transparency flags from what the material holds: transparent when it fades, has an
- * alpha texture, or transmits light. Alpha blending only, never a cut-off (MA-76, MA-78).
+ * Sets the transparency flags from what the material holds. A material is blended when it fades
+ * or has an alpha texture; alpha blending only, never a cut-off (MA-76, MA-78).
+ *
+ * A surface that transmits light is not blended for that alone: the renderer draws it from a
+ * copy of what is behind it. It is drawn before every blended object, the ground included, so
+ * it has to write depth, or whatever is blended behind it would be painted over it.
  */
 export function updateTransparency(material: MeshPhysicalMaterial): void {
-  const transparent =
-    material.opacity < 1 || material.alphaMap !== null || material.transmission > 0 || material.transmissionMap !== null;
+  const transparent = material.opacity < 1 || material.alphaMap !== null;
   material.transparent = transparent;
-  material.depthWrite = !transparent;
+  material.depthWrite = !transparent || material.transmission > 0;
   material.alphaTest = 0;
   material.needsUpdate = true;
 }
 
 /**
- * Builds the material of one part from a record. It sets numbers only and starts no download:
- * the textures come back as a task list for the caller to schedule (MA-36). The numbers are
- * exactly the record's, with no neutral factor filled in (MA-38).
+ * The same flags as `updateTransparency`, for a material that is already on screen: a new shader
+ * is asked for only when a flag changed. Returns whether one did.
  */
-export function buildMaterial(record: MaterialRecord, context: MaterialBuildContext = {}): MaterialBuild {
+export function refreshTransparency(material: MeshPhysicalMaterial): boolean {
+  const transparent = material.opacity < 1 || material.alphaMap !== null;
+  const depthWrite = !transparent || material.transmission > 0;
+  const changed = material.transparent !== transparent || material.depthWrite !== depthWrite || material.alphaTest !== 0;
+  material.transparent = transparent;
+  material.depthWrite = depthWrite;
+  material.alphaTest = 0;
+  if (changed) material.needsUpdate = true;
+  return changed;
+}
+
+/** A material with nothing set yet, ready for `writeMaterialValues`. */
+export function createRecordMaterial(context: MaterialBuildContext = {}): MeshPhysicalMaterial {
+  return new MeshPhysicalMaterial({ color: 0xffffff, side: settingsOf(context).materialSide });
+}
+
+/**
+ * Writes every number and color of a record onto a material and touches no texture. The numbers
+ * are exactly the record's, with no neutral factor filled in (MA-38). A new material and one that
+ * is edited in place go through this one function, so they cannot drift apart (MA-281).
+ */
+export function writeMaterialValues(
+  material: MeshPhysicalMaterial,
+  record: MaterialRecord,
+  context: MaterialBuildContext = {},
+): void {
   const settings = settingsOf(context);
   const layer = baseLayerOf(record, settings);
   // Displacement and thickness are lengths in the part's own space.
   const unitsPerCm = 1 / positive(context.unitCm) / positive(context.partScale);
 
-  const material = new MeshPhysicalMaterial({ color: 0xffffff, side: settings.materialSide });
   // A base color texture given as a function is one the data layer cannot see.
   const shading = resolveBaseColorShading(layer);
   const untintedMap = layer.grayscaleTint !== true && channelTexture(layer, 'baseColor') !== null;
@@ -235,7 +261,15 @@ export function buildMaterial(record: MaterialRecord, context: MaterialBuildCont
   material.anisotropy = getChannelValue(layer, 'anisotropy');
   // Stored in turns.
   material.anisotropyRotation = getChannelValue(layer, 'anisotropyRotation') * 2 * Math.PI;
+}
 
+/**
+ * Builds the material of one part from a record. It sets numbers only and starts no download:
+ * the textures come back as a task list for the caller to schedule (MA-36).
+ */
+export function buildMaterial(record: MaterialRecord, context: MaterialBuildContext = {}): MaterialBuild {
+  const material = createRecordMaterial(context);
+  writeMaterialValues(material, record, context);
   updateTransparency(material);
-  return { material, tasks: tasksOf(layer, settings) };
+  return { material, tasks: listTextureTasks(record, context) };
 }

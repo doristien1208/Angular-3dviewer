@@ -60,6 +60,25 @@ The `MaterialEngine` turns material records, which are plain data, into physical
 - **Outlives the view:** what was assigned is kept when the viewer is destroyed, and shown again on the next model with the same parts.
 - **Brushed surfaces:** parts with anisotropy get tangents that run around the vertical axis, and lose them again when they no longer need them.
 
+### Material editor
+
+The `m3d-material-editor` component is a panel for the material of the part the user clicked.
+
+- **Live preview:** every change shows at once on a preview sphere in the panel and, a frame later, on the part in the view. Nothing is stored until the user applies it; closing the panel puts the part back as it was.
+- **Channels:** base color with a color picker, and sliders with number boxes for normal strength, roughness, metalness, ambient occlusion, height, opacity, translucency and index of refraction. Sheen, clear coat and anisotropy sit in a section of their own.
+- **Textures:** each of the eight texture channels takes a PNG, JPEG or WebP file, shows a thumbnail and where the texture came from, and can be replaced or removed. Files that are too large or of another type are refused with a message.
+- **Tinting and palettes:** a switch colors a base color texture with the base color. When your code provides a palette, a searchable list of its colors appears under the color picker.
+- **Glass mode:** above an index of refraction of 1.001 the opacity slider becomes a transparency slider and says so.
+- **Placement:** offset, repeat and rotation of the textures, with an optional link between the two repeat counts.
+- **Real size:** when the size of the part and of one texture tile are known, one button sets the repeat counts so that the texture shows at its real size. The tile size is read from the print resolution of an uploaded base color file, or typed in.
+- **Apply to several parts:** the material goes to the edited part, to every selected part, or to every part of the same group. The repeat counts are worked out again for each part. Applying to several parts asks first.
+- **Unsaved changes:** the panel marks them, asks before it closes or before another part is edited, and asks the browser to warn before the page is left.
+- **Reset:** one button goes back to what was applied last.
+- **Storage is yours:** the panel hands applied materials to a storage object you provide. Without one, materials are kept in memory.
+- **Read-only mode:** the panel shows a material without letting it change.
+- **Messages:** short messages and confirmation dialogs come from a small `m3d-messages` component, or from your own.
+- **Your wording:** every text of the panel can be replaced.
+
 ### Plain TypeScript utilities
 
 `@mki-ng/m3d/data` and `@mki-ng/m3d/seamless` have no DOM, three.js or Angular dependency.
@@ -87,6 +106,8 @@ npm start
 Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model. The toolbar at the bottom switches the view, the camera, the environment and the lighting.
 
 Once a model is loaded, a row of sample materials appears: lacquer, a tinted weave, a checker, brushed steel, glass and a perforated sheet. A click gives the material to the selected parts, or to every part when nothing is selected. Their textures are drawn in code, so the demo ships no image for them.
+
+Click a part to open the material panel on the right. Change its channels, upload textures, pick a color from the made-up palette of the demo, and apply. Shift-click more parts first to apply to all of them. The demo keeps applied materials in memory, so a reload starts over.
 
 The environment images of the demo are in `projects/demo/public/hdri`. They come from Poly Haven under CC0; [ASSETS.md](ASSETS.md) lists every file with its source.
 
@@ -460,11 +481,86 @@ Each of the three also has a `value` to read at any time. `progress` is a whole 
 
 The engine does not belong to the viewer. One engine can serve a viewer that is destroyed and created again: the next model with the same part keys gets its materials back without any call from you. `clearAll()` forgets everything, for example when another product is opened.
 
+### Edit materials
+
+Create one selection store and one panel state, and give them to the viewer and to the editor together with the engine. The editor shows itself when a part is clicked and hides again when the user applies or cancels.
+
+```ts
+import { Component } from '@angular/core';
+import type { MaterialStorage, PartAssignment } from '@mki-ng/m3d/data';
+import { FEATURE_MATERIAL, MaterialEngine, MessageCenter, PanelStateStore, SelectionStore } from '@mki-ng/m3d/engine';
+import { M3dMaterialEditorComponent, M3dMessagesComponent } from '@mki-ng/m3d/material-editor';
+import { M3dViewerComponent } from '@mki-ng/m3d/viewer';
+
+@Component({
+  imports: [M3dViewerComponent, M3dMaterialEditorComponent, M3dMessagesComponent],
+  template: `
+    <m3d-viewer [model]="model" [materialEngine]="materials" [selection]="selection" [panels]="panels" />
+    <m3d-material-editor
+      [engine]="materials"
+      [selection]="selection"
+      [panels]="panels"
+      [storage]="storage"
+      (materialApply)="onApplied($event)"
+    />
+    <m3d-messages [center]="messages" />
+  `,
+})
+export class ProductPage {
+  model = 'models/chair.glb';
+  readonly materials = new MaterialEngine();
+  readonly selection = new SelectionStore();
+  readonly panels = new PanelStateStore();
+  readonly messages = new MessageCenter();
+  storage: MaterialStorage | null = null; // your own; without one, materials stay in memory
+
+  constructor() {
+    // Clicks in the view select parts for material editing.
+    this.panels.expand(FEATURE_MATERIAL);
+    // Messages and questions of the editor go to the built-in component.
+    this.materials.setInteraction(this.messages);
+  }
+
+  onApplied(assignment: PartAssignment): void {
+    console.log(assignment.partKey, assignment.record);
+  }
+}
+```
+
+| Input | Type | Purpose |
+| --- | --- | --- |
+| `engine` | `MaterialEngine` | The engine that the viewer uses. Required. |
+| `selection` | `SelectionStore` | The selection of the viewer. The active part is the one being edited. Required. |
+| `panels` | `PanelStateStore` | Says whether the panel is visible. Required. |
+| `storage` | `MaterialStorage` | Where applied materials are saved. Without it they stay in memory. |
+| `loadMaterial` | `(partKey) => Promise<PartAssignment \| null>` | Asked for the material of a part that the engine holds none for. |
+| `readOnly` | `boolean` | Shows materials without letting them change. |
+| `paletteSource` | `PaletteSource` | Colors for the palette list. Without it only the color picker is shown. |
+| `previewEnvironments` | `PreviewEnvironment[]` | Extra environments for the preview sphere, each a key, a label and the URL of an equirectangular `.hdr` image. |
+| `labels` | `EditorLabelOverrides` | Replaces any text of the panel. |
+| `config` | `Partial<EditorConfig>` | Limits for uploads (`textureMaxBytes`, 32 MB; `textureMaxDimension`, 8192 pixels), the accepted file types, and timing. |
+
+| Output | Payload |
+| --- | --- |
+| `materialApply` | The `PartAssignment` of each part that got the material, after it was stored. |
+| `previewChange` | `{ partKey, record }`, a moment after the last unsaved change. |
+| `unsavedChange` | `true` when unsaved changes appear, `false` when they are gone. |
+
+**Storage.** A `MaterialStorage` has three methods: `loadAll()`, `save(assignments)` and `remove(partKey)`. `save` returns the assignments as they were stored, and the editor continues with what comes back, so a record can get its id there and a file can become a URL. An uploaded texture is a `File` in the record until your storage turns it into something lasting.
+
+**Part information.** `materials.setPartInfoSource((partKey) => ({ name, label, groupKey, surfaceSize }))` gives the panel a display name, a second line, the group a part belongs to, and the real size of the part's UV tile in centimeters. All of them are optional. Without a size the engine estimates one from the mesh.
+
+**Messages.** `m3d-messages` draws what a `MessageCenter` holds. To use your own toasts and dialogs instead, pass any object with `notify(message)` and `ask(request)` to `materials.setInteraction(...)` and leave `m3d-messages` out. Without either, messages go to the console and questions are answered with "cancel".
+
+**Leaving the page of your app.** `materials.confirmLeave()` resolves to `true` when nothing is unsaved or the user agreed to leave. Call it before you navigate away or switch what the page shows.
+
 ### Styling
 
 The empty state reads these CSS variables: `--m3d-viewer-bg`, `--m3d-viewer-fg`, `--m3d-viewer-fg-muted`, `--m3d-viewer-accent`, `--m3d-viewer-accent-fg` and `--m3d-font-family`.
 
 The toolbar reads variables that start with `--m3d-toolbar-`, among them `--m3d-toolbar-bg`, `--m3d-toolbar-fg`, `--m3d-toolbar-surface`, `--m3d-toolbar-selected-bg`, `--m3d-toolbar-info`, `--m3d-toolbar-bottom` and `--m3d-toolbar-layer`, plus `--m3d-tooltip-bg` and `--m3d-tooltip-fg`. Menus, the camera panel and tooltips are drawn in an overlay at the end of the page, outside the toolbar element, so set these variables on `:root` or `body`.
+
+The material panel reads variables that start with `--m3d-editor-`, among them `--m3d-editor-bg`, `--m3d-editor-fg`, `--m3d-editor-accent`, `--m3d-editor-border`, `--m3d-editor-width` (24rem) and `--m3d-editor-preview-height` (192px). By default it is fixed to the right edge of the window, below a bar of `--m3d-editor-top-inset` (3.125rem). To keep it inside a box of your own, give that box `position: relative` and set `--m3d-editor-position: absolute`, `--m3d-editor-top-inset: 0px` and `--m3d-editor-height: 100%` on it. Messages and dialogs read variables that start with `--m3d-messages-`.
 
 ### More formats
 
@@ -533,8 +629,11 @@ The parts of the engine can be used on their own as well: `buildMaterial(record)
 - The default quality draws at the CSS resolution, also on high-density screens. Set `quality.tier` to `'high'` for up to twice that.
 - Screenshots are not available yet.
 - Animations, skeletons, and the cameras inside a model file are ignored. The outline follows a part's position, not skinning or morph targets.
-- There is no part list or material panel yet; selection is driven by clicks in the view or by your own code, and materials are assigned from code.
-- A material record is applied with its first layer only. Further layers are ignored.
+- There is no part list and no material library yet; parts are selected by clicks in the view or by your own code.
+- A material record is applied with its first layer only, and the material panel edits that layer. Further layers and masks are ignored.
+- The material panel does not make textures seamless and does not derive one texture from another.
+- A part that came with a material from the model file opens in the panel with blank values, not with the values of that material.
+- Glass is drawn before everything that is see-through, so through glass you do not see the floor backdrop, the shadows on the floor, or other glass. Glass also casts a full shadow.
 - A mesh that uses several materials is one part: a record replaces all of them.
 - Height moves vertices, so it needs a mesh with enough of them, and it opens gaps along hard edges.
 
@@ -547,6 +646,7 @@ The parts of the engine can be used on their own as well: `buildMaterial(record)
 | `projects/mki-ng/m3d/engine` | `@mki-ng/m3d/engine`: the viewer core, lighting and rendering, and the material engine, three.js only. |
 | `projects/mki-ng/m3d/viewer` | `@mki-ng/m3d/viewer`: the viewer component. |
 | `projects/mki-ng/m3d/toolbar` | `@mki-ng/m3d/toolbar`: the toolbar component. |
+| `projects/mki-ng/m3d/material-editor` | `@mki-ng/m3d/material-editor`: the material panel and the messages component. |
 | `projects/demo` | The demo application, with its environment images in `public/hdri`. |
 | `ASSETS.md` | Source and license of every third-party file in the repository. |
 | `scripts` | Checks run by the npm scripts below. |
